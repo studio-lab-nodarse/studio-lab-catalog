@@ -6,11 +6,52 @@
    pasaron segundos desde el toque. Ahora: reintenta una vez y, si sigue fallando,
    muestra un panel con un botón que el cliente toca para abrir su correo con el
    pedido ya escrito (un toque directo sí lo permite el iPhone), copiar el pedido o
-   reintentar. Nunca se pierde un pedido. */
+   reintentar. Nunca se pierde un pedido.
+   4 dic 2026 (2): copia al cliente. Si el cliente pone su correo (catálogo: campo
+   "Tu correo"; tiendas: #mpMail), FormSubmit le manda una copia del pedido (_cc) y
+   el correo queda como reply-to. El catálogo recuerda el correo en localStorage.
+   (_autoresponse de FormSubmit se probó y no llega; _cc sí.) */
 (function () {
   var ENDPOINT = "https://formsubmit.co/ajax/jesusnodarse1823@gmail.com";
   var TIMEOUT = 45000;   // FormSubmit tarda 10-30 s a veces
   var enviando = false;
+  var KEY_MAIL = "studiolab_email";
+  var RE_MAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
+  function correoCliente() {
+    var ids = ["mpMail", "__sl_email"];
+    for (var i = 0; i < ids.length; i++) {
+      var n = document.getElementById(ids[i]);
+      var v = n && n.value ? n.value.trim() : "";
+      if (v && RE_MAIL.test(v)) return v;
+    }
+    return "";
+  }
+  // Catálogo (index.html): agrega el campo "Tu correo" debajo de las notas del pedido.
+  function campoCorreo() {
+    var notas = document.getElementById("cart-notes");
+    if (!notas || document.getElementById("__sl_email")) return;
+    var cont = notas.parentNode;
+    var div = document.createElement("div");
+    div.className = "cart-global-notes";
+    div.style.marginTop = "10px";
+    var lab = document.createElement("label");
+    lab.setAttribute("for", "__sl_email");
+    lab.innerHTML = 'Tu correo · Your email <span style="font-weight:400;text-transform:none">' +
+      '(te llega una copia del pedido · you get a copy of the order)</span>';
+    var inp = document.createElement("input");
+    inp.id = "__sl_email"; inp.type = "email"; inp.autocomplete = "email";
+    inp.placeholder = "tu@correo.com";
+    inp.style.cssText = "width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #ccc;" +
+      "border-radius:8px;font:15px system-ui,-apple-system,sans-serif;margin-top:4px;";
+    try { inp.value = localStorage.getItem(KEY_MAIL) || ""; } catch (e) {}
+    inp.addEventListener("input", function () {
+      try { localStorage.setItem(KEY_MAIL, inp.value.trim()); } catch (e) {}
+    });
+    div.appendChild(lab); div.appendChild(inp);
+    cont.parentNode.insertBefore(div, cont.nextSibling);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", campoCorreo);
+  else campoCorreo();
   function parse(url) {
     var subject = "Pedido — Studio Lab", body = "", to = "jesusnodarse1823@gmail.com", wa = url.indexOf("wa.me") > -1;
     try {
@@ -112,11 +153,16 @@
     if (enviando) return;
     enviando = true;
     var o = parse(url);
+    var em = correoCliente();
+    var datos = { _subject: o.subject, _template: "box", _captcha: "false" };
+    if (em) { datos.email = em; datos._cc = em; }
+    datos.Pedido = o.body;
     toast("Enviando pedido… · Sending order…");
-    return postConReintento({ _subject: o.subject, _template: "box", _captcha: "false", Pedido: o.body })
+    return postConReintento(datos)
       .then(function () {
         enviando = false;
-        toast("✓ ¡Pedido enviado! Te contactaremos pronto. · Order sent!", "ok");
+        toast(em ? "✓ ¡Pedido enviado! Te llega una copia a " + em + " (si no la ves, mira en spam). · Order sent! A copy is on its way."
+                 : "✓ ¡Pedido enviado! Te contactaremos pronto. · Order sent!", "ok");
         if (o.wa) window.open(url, "_blank"); // WhatsApp queda como canal secundario
       })
       .catch(function () {
